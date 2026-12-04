@@ -1,0 +1,25 @@
+From 6cb99b20f74a1e9d9f01520b0d8d620f62e22347 Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:52 +0100
+Subject: [PATCH 2/7] domofon headless: keep PB6 pull-up for the unused LCD
+ controller
+
+---
+ src/board_lyws03mmc.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/board_lyws03mmc.h b/src/board_lyws03mmc.h
+index e7eed03..0b66f25 100644
+--- a/src/board_lyws03mmc.h
++++ b/src/board_lyws03mmc.h
+@@ -91,6 +91,7 @@ GPIO_PD7 - free [B1.4], UART TX LCD [B1.6], pcb mark "P7"
+ // DISPLAY
+ #if USE_DOMOFON
+ #define	USE_DISPLAY			0
++#define PULL_WAKEUP_SRC_PB6 PM_PIN_PULLUP_10K // LCD controller pin, keep its stock idle level
+ #else
+ #define SHOW_SMILEY			1
+ #define	USE_DISPLAY			1
+-- 
+2.56.0
+

@@ -1,0 +1,73 @@
+From 302632006293b5a8b172f4f16bcf941e06cad571 Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:53 +0100
+Subject: [PATCH 3/7] domofon: click the key 5x (0.3 s down / 0.3 s up) instead
+ of holding it 4 s
+
+PC255: a short press opens the door, but a single press is sometimes missed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/board_lyws03mmc.h | 4 +++-
+ src/domofon.c         | 9 ++++++++-
+ 2 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/board_lyws03mmc.h b/src/board_lyws03mmc.h
+index 0b66f25..1cb4724 100644
+--- a/src/board_lyws03mmc.h
++++ b/src/board_lyws03mmc.h
+@@ -21,7 +21,9 @@
+ #define DEF_OCCUPANCY_DELAY		3	// sec, ring held this long after last LED pulse
+ #define DEF_OCCUPANCY_THRES		0
+ #define DOMOFON_FAST_POLL_SEC	60	// fast polling after ring
+-#define DOMOFON_KEY_MS			4000	// key held after the call is answered
++#define DOMOFON_KEY_CLICKS		5	// PC255: short key clicks, a single press is sometimes missed
++#define DOMOFON_KEY_MS			300	// key down time per click
++#define DOMOFON_KEY_GAP_MS		300	// key up time between clicks
+ #define DOMOFON_TICK_MS			100	// ring check period while the hook is up
+ #define DOMOFON_RING_ACTIVE_MS	3000	// ring pulse this recent = still ringing at "open"
+ #define DOMOFON_ANSWER_SILENCE_MS	1200	// no ring pulse this long = answered
+diff --git a/src/domofon.c b/src/domofon.c
+index 6ff0cac..a4d46dc 100644
+--- a/src/domofon.c
++++ b/src/domofon.c
+@@ -1,7 +1,8 @@
+ /* Domofon (intercom) add-on for ZigbeeTLc LYWSD03MMC B1.4
+  * P8 (PA6) ring input  -> Occupancy Sensing (reported immediately, wakes the chip)
+  * On/Off "On" command  -> P9 (PC4) hook up, wait until the ring stops (= answered),
+- *                         then P7 (PD7) key, release, hook down.
++ *                         then P7 (PD7) key clicked DOMOFON_KEY_CLICKS times, hook down.
++ * PC255: a short key press is enough, but a single one is sometimes missed.
+  * 12.11.2026: the handset hook switch sometimes does not engage (also by hand -
+  * a quick click on the hook helped). If the ring is still heard after
+  * DOMOFON_RETRY_AFTER_MS, the hook is "clicked" (down for DOMOFON_FLASH_MS, up again),
+@@ -26,6 +27,7 @@ static volatile u8 dom_ring_valid;	// dom_last_ring holds a real value
+ static u8 dom_state;
+ static u8 dom_ringing;			// ring was active when the hook went up (or appeared later)
+ static u8 dom_retries;
++static u8 dom_clicks;			// key clicks done
+ static u16 dom_elapsed;			// ms since the (last) hook up
+ 
+ enum { DOM_WAIT = 0, DOM_FLASH_UP, DOM_KEY_ON, DOM_KEY_OFF, DOM_HOOK_DOWN };
+@@ -104,6 +106,10 @@ static s32 dom_seq_cb(void *arg) {
+ 		return DOMOFON_KEY_MS;
+ 	case DOM_KEY_OFF:
+ 		gpio_write(DOM_GPIO_KEY, 0);
++		if(++dom_clicks < DOMOFON_KEY_CLICKS) {
++			dom_state = DOM_KEY_ON;
++			return DOMOFON_KEY_GAP_MS;
++		}
+ 		dom_state = DOM_HOOK_DOWN;
+ 		return DOMOFON_HOOK_POST_MS;
+ 	default: // put the handset down
+@@ -127,6 +133,7 @@ void domofon_open(void) {
+ 	dom_state = DOM_WAIT;
+ 	dom_ringing = dom_ring_within(DOMOFON_RING_ACTIVE_MS);
+ 	dom_retries = 0;
++	dom_clicks = 0;
+ 	dom_elapsed = 0;
+ 	dom_seq_timer = TL_ZB_TIMER_SCHEDULE(dom_seq_cb, NULL, DOMOFON_TICK_MS);
+ 	dom_fast_poll(); // keep listening a bit longer
+-- 
+2.56.0
+

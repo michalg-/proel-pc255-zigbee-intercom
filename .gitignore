@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+*.pyc
+# third-party tools kept locally, not part of this project
+tools/
+# intermediate files written by docs/mkpdf.py into the current directory
+pdf_top.jpg
+pdf_bot.jpg

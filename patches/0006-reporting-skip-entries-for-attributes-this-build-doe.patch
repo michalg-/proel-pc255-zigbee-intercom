@@ -1,0 +1,39 @@
+From ffd5e786e0e9ed9cc67e9a9d6bb815a0ae06e8dc Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:53 +0100
+Subject: [PATCH 6/7] reporting: skip entries for attributes this build does
+ not have
+
+app_chk_report() stopped at the first reporting entry whose attribute is
+missing and returned FAILURE, so the entries after it were never reported.
+After an OTA from the stock firmware the reporting table in NV still holds
+temperature and humidity entries; with those bound, occupancy reports never
+went out. Skip such entries instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/reporting.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/reporting.c b/src/reporting.c
+index cfe8a33..a5c98b7 100644
+--- a/src/reporting.c
++++ b/src/reporting.c
+@@ -99,9 +99,11 @@ status_t app_chk_report(u16 uptime_sec) {
+ 				if(flg_chk_attr || flg_report) {
+ 					pAttrEntry = zcl_findAttribute(pEntry->endPoint, pEntry->clusterID, pEntry->attrID);
+ 					if(!pAttrEntry){
+-						// should not happen.
+-						ZB_EXCEPTION_POST(SYS_EXCEPTTION_ZB_ZCL_ENTRY);
+-						return ZCL_STA_FAILURE;
++						// A reporting entry for an attribute this build does not have, e.g.
++						// temperature left in NV after an OTA from the stock firmware.
++						// Skip it instead of aborting: entries further down the table
++						// (occupancy) would never be reported otherwise.
++						continue;
+ 					}
+ 					if(flg_chk_attr) {
+ 						// report pAttrEntry
+-- 
+2.56.0
+

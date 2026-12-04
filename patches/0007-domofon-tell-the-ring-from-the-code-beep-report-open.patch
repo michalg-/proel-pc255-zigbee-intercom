@@ -1,0 +1,300 @@
+From 8eea9ca5a782f8dcf96a2b88009b892d718dcaf0 Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:54 +0100
+Subject: [PATCH 7/7] domofon: tell the ring from the code beep, report "opened
+ by code"
+
+The PC255 beeps (~0.4-0.5 s, the same 1.3/3.1 kHz tone as the ring) when
+the door is opened with this flat's entry code, and the beep reached P8 as
+a short ring. P8 activity is now grouped into bursts that end after 3 s
+without a pulse:
+
+- a burst that lasts DOMOFON_RING_MIN_MS (0.6 s) is a ring: only then does
+  occupancy go on (and fast polling start); a burst that starts while
+  occupancy is still on counts as a ring right away;
+- a burst that ends between DOMOFON_CODE_MIN_MS (0.1 s) and 0.6 s is the
+  code beep: genBinaryInput presentValue goes to 1 for DOMOFON_CODE_HOLD_MS
+  (3 s).
+
+presentValue is sent straight to the coordinator (short address 0,
+endpoint 1), so zigbee2mqtt needs no binding, reporting setup or
+re-interview after the OTA update. The end of a burst also clears
+dom_ring_valid, so a stale dom_last_ring cannot look recent after
+clock_time() wraps.
+
+APP_BUILD is 0x07, so the OTA file version is 20073001.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/app_EpCfg.c       | 23 +++++++++++
+ src/app_cfg.h         |  3 ++
+ src/board_lyws03mmc.h |  6 +++
+ src/domofon.c         | 95 ++++++++++++++++++++++++++++++++++++++++++-
+ src/domofon.h         |  6 ++-
+ src/sensor_pir.c      |  5 ++-
+ src/version_cfg.h     |  2 +-
+ 7 files changed, 135 insertions(+), 5 deletions(-)
+
+diff --git a/src/app_EpCfg.c b/src/app_EpCfg.c
+index 72cecab..b699abc 100644
+--- a/src/app_EpCfg.c
++++ b/src/app_EpCfg.c
+@@ -10,6 +10,10 @@
+ #endif
+ #include "app_main.h"
+ #include "lcd.h"
++#ifdef ZCL_BINARY_INPUT
++#include "general/zcl_binary_input.h"
++#include "domofon.h"
++#endif
+ #if USE_BLE
+ #include "zigbee_ble_switch.h"
+ #endif
+@@ -108,6 +112,9 @@ const u16 sensorDevice_inClusterList[] =
+ #ifdef ZCL_OCCUPANCY_SENSING
+ 	ZCL_CLUSTER_MS_OCCUPANCY_SENSING,
+ #endif
++#ifdef ZCL_BINARY_INPUT
++	ZCL_CLUSTER_GEN_BINARY_INPUT_BASIC,
++#endif
+ #ifdef ZCL_IAS_ZONE
+ 	ZCL_CLUSTER_SS_IAS_ZONE,
+ #endif
+@@ -580,6 +587,19 @@ const zclAttrInfo_t occupancy_attrTbl[] = {
+ 
+ #endif // ZCL_OCCUPANCY_SENSING
+ 
++#ifdef ZCL_BINARY_INPUT
++/* Domofon: presentValue = door opened with this flat's entry code (domofon.c reports
++ * it straight to the coordinator). The other two are the mandatory attributes. */
++static const u8 zcl_binInput_zero = 0;
++const zclAttrInfo_t binaryInput_attrTbl[] = {
++	{ ZCL_BINARY_INPUT_ATTRID_OUT_OF_SERVICE, ZCL_DATA_TYPE_BOOLEAN, ACCESS_CONTROL_READ, (u8*)&zcl_binInput_zero },
++	{ ZCL_BINARY_INPUT_ATTRID_PRESENT_VALUE,  ZCL_DATA_TYPE_BOOLEAN, ACCESS_CONTROL_READ, (u8*)&g_domofon_code },
++	{ ZCL_BINARY_INPUT_ATTRID_STATUS_FLAGS,   ZCL_DATA_TYPE_BITMAP8, ACCESS_CONTROL_READ, (u8*)&zcl_binInput_zero },
++	{ ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, 	ZCL_DATA_TYPE_UINT16,  	ACCESS_CONTROL_READ,  	(u8*)&zcl_attr_global_clusterRevision},
++};
++#define	ZCL_BINARY_INPUT_ATTR_NUM sizeof(binaryInput_attrTbl) / sizeof(zclAttrInfo_t)
++#endif // ZCL_BINARY_INPUT
++
+ #ifdef ZCL_POLL_CTRL
+ /* Poll Control */
+ zcl_pollCtrlAttr_t g_zcl_pollCtrlAttrs =
+@@ -652,6 +672,9 @@ const zcl_specClusterInfo_t g_sensorDeviceClusterList[] =
+ #ifdef ZCL_OCCUPANCY_SENSING
+ 	{ZCL_CLUSTER_MS_OCCUPANCY_SENSING, MANUFACTURER_CODE_NONE, ZCL_OCCUPANCY_ATTR_NUM,	occupancy_attrTbl, zcl_occupancySensing_register, 	NULL},
+ #endif
++#ifdef ZCL_BINARY_INPUT
++	{ZCL_CLUSTER_GEN_BINARY_INPUT_BASIC, MANUFACTURER_CODE_NONE, ZCL_BINARY_INPUT_ATTR_NUM, binaryInput_attrTbl, zcl_binary_input_register, NULL},
++#endif
+ #ifdef ZCL_IAS_ZONE
+ 	{ZCL_CLUSTER_SS_IAS_ZONE,		MANUFACTURER_CODE_NONE, ZCL_IASZONE_ATTR_NUM,	iasZone_attrTbl,	zcl_iasZone_register,	sensorDevice_iasZoneCb},
+ #endif
+diff --git a/src/app_cfg.h b/src/app_cfg.h
+index d0e9e44..a033c05 100644
+--- a/src/app_cfg.h
++++ b/src/app_cfg.h
+@@ -306,6 +306,9 @@ typedef enum{
+ #if (DEV_SERVICES & SERVICE_PIR)
+ #define ZCL_OCCUPANCY_SENSING_SUPPORT				1
+ #endif
++#if USE_DOMOFON
++#define ZCL_BINARY_INPUT_SUPPORT					1 // "opened by code"
++#endif
+ #define ZCL_POLL_CTRL_SUPPORT						1
+ #define ZCL_GROUP_SUPPORT							USE_TRIGGER
+ #define ZCL_OTA_SUPPORT								1
+diff --git a/src/board_lyws03mmc.h b/src/board_lyws03mmc.h
+index fb8ec7b..761ac2f 100644
+--- a/src/board_lyws03mmc.h
++++ b/src/board_lyws03mmc.h
+@@ -39,6 +39,12 @@
+ #define DOMOFON_P8_LISTEN_US	3000	// the ring is a 1.3/3.1 kHz tone: P8 sees 0.15-0.4 ms pulses,
+ 										// so after a P8 wake-up (and before ending occupancy)
+ 										// sample P8 this long instead of reading it once
++/* P8 bursts: the PC255 also beeps (~0.4 s) when the door is opened with this flat's
++ * entry code. A burst ends after DOMOFON_BURST_GAP_MS without a pulse. */
++#define DOMOFON_RING_MIN_MS		600		// burst this long = ring: occupancy goes on (code beep: 0.4-0.5 s)
++#define DOMOFON_CODE_MIN_MS		100		// shorter bursts are noise; between the two = code beep
++#define DOMOFON_BURST_GAP_MS	3000	// same as the occupancy hold (DEF_OCCUPANCY_DELAY)
++#define DOMOFON_CODE_HOLD_MS	3000	// "opened by code" (genBinaryInput presentValue) stays on this long
+ #define DOM_GPIO_HOOK			GPIO_PC4	// pcb "P9"
+ #define DOM_GPIO_KEY			GPIO_PD7	// pcb "P7"
+ #else
+diff --git a/src/domofon.c b/src/domofon.c
+index b50a02f..b15ac7a 100644
+--- a/src/domofon.c
++++ b/src/domofon.c
+@@ -13,11 +13,15 @@
+  * reach P8 through the PC255 ring path, so P8 is ignored from the first click until
+  * DOMOFON_MASK_AFTER_MS after hook down.
+  * After a ring the device polls its parent every 250 ms for DOMOFON_FAST_POLL_SEC.
++ * P8 activity is grouped into bursts (see domofon_ring_pulse): a burst of at least
++ * DOMOFON_RING_MIN_MS is a ring (occupancy), a shorter one is the beep the PC255 plays
++ * when the door is opened with this flat's entry code ("opened by code", genBinaryInput).
+  */
+ #include "tl_common.h"
+ #if USE_DOMOFON
+ #include "zb_api.h"
+ #include "zcl_include.h"
++#include "general/zcl_binary_input.h"
+ #include "app_main.h"
+ #include "app_onoff.h"
+ #include "domofon.h"
+@@ -60,12 +64,101 @@ void domofon_ring_start(void) {
+ 	dom_fast_poll();
+ }
+ 
+-/* called from task_pir() on every loop pass while P8 is active */
++/* "Opened by code": sent straight to the coordinator (short address 0, endpoint 1),
++ * so it needs no binding or reporting setup and zigbee2mqtt does not have to
++ * re-interview the device after the OTA update. */
++u8 g_domofon_code;
++static ev_timer_event_t *dom_code_timer;
++
++static void dom_report_code(void) {
++	if(!zb_isDeviceJoinedNwk())
++		return;
++	epInfo_t dst;
++	TL_SETSTRUCTCONTENT(dst, 0);
++	dst.dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
++	dst.dstAddr.shortAddr = 0x0000;
++	dst.dstEp = 1;
++	dst.profileId = HA_PROFILE_ID;
++	zcl_sendReportCmd(SENSOR_DEVICE_ENDPOINT, &dst, TRUE, ZCL_FRAME_SERVER_CLIENT_DIR,
++			ZCL_CLUSTER_GEN_BINARY_INPUT_BASIC, ZCL_BINARY_INPUT_ATTRID_PRESENT_VALUE,
++			ZCL_DATA_TYPE_BOOLEAN, &g_domofon_code);
++}
++
++static s32 dom_code_off_cb(void *arg) {
++	(void) arg;
++	g_domofon_code = 0;
++	dom_report_code();
++	dom_code_timer = NULL;
++	return -1;
++}
++
++static void dom_code_event(void) {
++	g_domofon_code = 1;
++	dom_report_code();
++	if(dom_code_timer)
++		TL_ZB_TIMER_CANCEL(&dom_code_timer);
++	dom_code_timer = TL_ZB_TIMER_SCHEDULE(dom_code_off_cb, NULL, DOMOFON_CODE_HOLD_MS);
++	if(!dom_code_timer) { // no free timer: do not leave the sensor on
++		g_domofon_code = 0;
++		dom_report_code();
++	}
++}
++
++/* P8 bursts. A burst starts with the first unmasked pulse and ends after
++ * DOMOFON_BURST_GAP_MS without one. It counts as a ring once it has lasted
++ * DOMOFON_RING_MIN_MS, or right away if it starts while occupancy is still on
++ * (a ring with pauses); only then does task_pir() raise occupancy. A burst that
++ * ends between DOMOFON_CODE_MIN_MS and DOMOFON_RING_MIN_MS is the code beep. */
++#define DOM_BURST_CHECK_MS	250	// end-of-burst re-check period
++static ev_timer_event_t *dom_burst_timer;
++static u32 dom_burst_start;
++static u8 dom_burst;		// a burst is running
++static u8 dom_burst_beep;	// ... it is at least DOMOFON_CODE_MIN_MS long
++static u8 dom_burst_ring;	// ... it is a ring
++
++static s32 dom_burst_end_cb(void *arg) {
++	(void) arg;
++	if(!clock_time_exceed(dom_last_ring, DOMOFON_BURST_GAP_MS * 1000))
++		return DOM_BURST_CHECK_MS;
++	if(!dom_burst_ring && dom_burst_beep)
++		dom_code_event();
++	dom_burst = 0;
++	// P8 has been quiet for DOMOFON_BURST_GAP_MS (>= DOMOFON_RING_ACTIVE_MS), so
++	// dom_ring_within() is false anyway; clearing the flag also stops a stale
++	// dom_last_ring from looking recent once clock_time() wraps (~268 s).
++	dom_ring_valid = 0;
++	dom_burst_timer = NULL;
++	return -1;
++}
++
++/* called from task_pir() on every loop pass while P8 is active (and not masked) */
+ void domofon_ring_pulse(void) {
++	if(!dom_burst) {
++		dom_burst = 1;
++		dom_burst_start = clock_time();
++		dom_burst_beep = 0;
++		dom_burst_ring = zcl_occupAttr.occupancy ? 1 : 0;
++		dom_burst_timer = TL_ZB_TIMER_SCHEDULE(dom_burst_end_cb, NULL, DOMOFON_BURST_GAP_MS);
++		if(!dom_burst_timer) {
++			// no free timer: fall back to the old behaviour (every pulse is a ring)
++			// and try to start a burst again on the next pulse
++			dom_burst = 0;
++			dom_burst_ring = 1;
++		}
++	} else if(!dom_burst_ring) {
++		if(clock_time_exceed(dom_burst_start, DOMOFON_RING_MIN_MS * 1000))
++			dom_burst_ring = 1;
++		else if(clock_time_exceed(dom_burst_start, DOMOFON_CODE_MIN_MS * 1000))
++			dom_burst_beep = 1;
++	}
+ 	dom_last_ring = clock_time();
+ 	dom_ring_valid = 1;
+ }
+ 
++u8 domofon_ring_confirmed(void) {
++	return dom_burst_ring;
++}
++
+ /* The ring reaches P8 as a pulse train (one pulse per tone period), so a single
+  * read right after a wake-up can land between pulses. The pad wake-up flag is set
+  * once per boot/wake in user_init() and consumed by the first task_pir() pass,
+diff --git a/src/domofon.h b/src/domofon.h
+index 7f87dc0..3687d8e 100644
+--- a/src/domofon.h
++++ b/src/domofon.h
+@@ -3,12 +3,14 @@
+ #if USE_DOMOFON
+ extern volatile u8 g_domofon_busy;
+ void domofon_ring_start(void);	// ring detected (PIR event) -> fast poll
+-void domofon_open(void);
+-void domofon_ring_pulse(void);	// P8 active right now (called from task_pir)		// On command -> hook + key sequence
++void domofon_open(void);			// On command -> hook + key sequence
++void domofon_ring_pulse(void);	// P8 active right now (called from task_pir)
+ void domofon_wakeup(void);		// from user_init(): note whether a GPIO pad woke the chip
+ u8 domofon_pad_wake_take(void);	// 1 once after a pad wake-up, then 0
+ u8 domofon_p8_listen(void);		// 1 if P8 goes active within DOMOFON_P8_LISTEN_US
+ u8 domofon_p8_masked(void);		// 1 while our own key clicks may show up on P8
+ u8 domofon_ring_still_on(void);	// occupancy hold timer check
++u8 domofon_ring_confirmed(void);	// 1 once the current P8 burst counts as a ring
++extern u8 g_domofon_code;		// genBinaryInput presentValue: door opened with our code
+ #endif
+ #endif
+diff --git a/src/sensor_pir.c b/src/sensor_pir.c
+index 8ef38ed..f80095e 100644
+--- a/src/sensor_pir.c
++++ b/src/sensor_pir.c
+@@ -84,8 +84,11 @@ void task_pir(void) {
+ 		pir_on = domofon_p8_listen(); // woken by a tone pulse that is already over
+ 	if(domofon_p8_masked())
+ 		pir_on = 0; // our own key clicks, not a ring
+-	if(pir_on)
++	if(pir_on) {
+ 		domofon_ring_pulse();
++		if(!domofon_ring_confirmed())
++			pir_on = 0; // too short so far: may be the code beep, not a ring
++	}
+ #endif
+ #if USE_SENSOR_XBR818
+ 	/* XBR818 handles the hold time in hardware; delay==0 is valid. */
+diff --git a/src/version_cfg.h b/src/version_cfg.h
+index ff183b7..089347f 100644
+--- a/src/version_cfg.h
++++ b/src/version_cfg.h
+@@ -142,7 +142,7 @@
+ #define APP_BUILD				0x18	//BCD app build "0.4"
+ #elif USE_DOMOFON
+ #define APP_RELEASE				0x20	// domofon fork 20.00 (above devbis 11.00)
+-#define APP_BUILD				0x06
++#define APP_BUILD				0x07
+ #else
+ #define APP_RELEASE				0x01	//BCD app release "0.1"
+ #define APP_BUILD				0x40	//BCD app build "3.9"
+-- 
+2.56.0
+

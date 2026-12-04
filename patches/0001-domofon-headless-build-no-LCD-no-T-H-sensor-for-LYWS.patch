@@ -1,0 +1,91 @@
+From f6f84a03c8418018ecb3c6df0dd1dd9f9fba50ec Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:51 +0100
+Subject: [PATCH 1/7] domofon: headless build (no LCD, no T&H sensor) for
+ LYWSD03MMC B1.5/B1.6
+
+---
+ src/app_main.c        |  4 +++-
+ src/board_lyws03mmc.h | 11 +++++++++--
+ src/lcd_lywsd03mmc.c  |  4 ++--
+ 3 files changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/src/app_main.c b/src/app_main.c
+index 3cb2931..5c2edb5 100644
+--- a/src/app_main.c
++++ b/src/app_main.c
+@@ -156,7 +156,7 @@ void populate_date_code(void) {
+ 
+ 
+ void populate_hw_version(void) {
+-#if BOARD == BOARD_LYWSD03MMC
++#if BOARD == BOARD_LYWSD03MMC && USE_DISPLAY && USE_SENSOR_TH // HW is detected from the LCD and sensor
+ /*
+  HW  | LCD I2C addr | SHTxxx I2C addr | Note
+ -----|--------------|-----------------|---------
+@@ -528,7 +528,9 @@ void user_app_init(void)
+ #if USE_SENSOR_RC2417
+ 	rc2417_init();
+ #endif
++#if USE_SENSOR_TH
+ 	init_sensor();
++#endif
+ 
+ #if	USE_DISPLAY
+ 	init_lcd();
+diff --git a/src/board_lyws03mmc.h b/src/board_lyws03mmc.h
+index 163333b..e7eed03 100644
+--- a/src/board_lyws03mmc.h
++++ b/src/board_lyws03mmc.h
+@@ -12,8 +12,11 @@
+ #if (BOARD == BOARD_LYWSD03MMC)
+ 
+ #if USE_DOMOFON
+-/* Domofon: ring input P8 (PA6) via opto, outputs P9 (PC4) = hook, P7 (PD7) = key */
+-#define DEV_SERVICES (SERVICE_ZIGBEE | SERVICE_OTA | SERVICE_SCREEN | SERVICE_THS | SERVICE_PIR)
++/* Domofon: ring input P8 (PA6) via opto, outputs P9 (PC4) = hook, P7 (PD7) = key.
++ * Headless build: no LCD and no T&H sensor, so it also runs on HW B1.5/B1.6, where
++ * the LCD controller sits on PD7/PB7. The LCD controller is never initialized; PD7
++ * still reaches its (input) pin, which is harmless for an output. */
++#define DEV_SERVICES (SERVICE_ZIGBEE | SERVICE_OTA | SERVICE_PIR)
+ #define USE_REMOTE_ONOFF		1	// On/Off server = "open door" command
+ #define DEF_OCCUPANCY_DELAY		3	// sec, ring held this long after last LED pulse
+ #define DEF_OCCUPANCY_THRES		0
+@@ -86,6 +89,9 @@ GPIO_PD7 - free [B1.4], UART TX LCD [B1.6], pcb mark "P7"
+ #define USE_BATTERY 	BATTERY_CR2032
+ 
+ // DISPLAY
++#if USE_DOMOFON
++#define	USE_DISPLAY			0
++#else
+ #define SHOW_SMILEY			1
+ #define	USE_DISPLAY			1
+ #define LCD_BUF_SIZE		6
+@@ -96,6 +102,7 @@ GPIO_PD7 - free [B1.4], UART TX LCD [B1.6], pcb mark "P7"
+ #define LCD_INIT_DELAY()	//pm_wait_ms(50)
+ #define USE_DISPLAY_OFF		1
+ #define USE_DISPLAY_CONNECT_SYMBOL		2 // =2 inverted
++#endif // USE_DOMOFON
+ 
+ // BUTTON
+ #define BUTTON1				GPIO_PA5  // reset test point
+diff --git a/src/lcd_lywsd03mmc.c b/src/lcd_lywsd03mmc.c
+index ef18ba4..8708ed2 100644
+--- a/src/lcd_lywsd03mmc.c
++++ b/src/lcd_lywsd03mmc.c
+@@ -1,5 +1,5 @@
+ #include "tl_common.h"
+-#if BOARD == BOARD_LYWSD03MMC
++#if BOARD == BOARD_LYWSD03MMC && USE_DISPLAY
+ #include "chip_8258/timer.h"
+ #include "i2c_drv.h"
+ #include "lcd.h"
+@@ -554,4 +554,4 @@ void show_reset_screen(void) {
+ 	update_lcd();
+ }
+ 
+-#endif // BOARD == BOARD_LYWSD03MMC
++#endif // BOARD == BOARD_LYWSD03MMC && USE_DISPLAY
+-- 
+2.56.0
+

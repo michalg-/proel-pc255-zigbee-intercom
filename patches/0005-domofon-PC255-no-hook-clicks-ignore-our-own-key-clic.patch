@@ -1,0 +1,183 @@
+From 677dd80e80907011958dbcb3a583108e0851b16a Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:21:53 +0100
+Subject: [PATCH 5/7] domofon: PC255 - no hook clicks, ignore our own key
+ clicks on P8
+
+With the ring detected, the Miwi sequence clicked the hook 2.5 s after hook up
+if the ring was still heard. On the PC255 the door never opened that way, so
+DOMOFON_RETRIES is 0: the hook stays up and the key is clicked once the ring
+stops or 3 s after hook up (the old fixed timing).
+
+The key clicks reach P8 through the PC255 ring path and showed up as a ring
+during every open. P8 is now ignored from the first key click until 3 s after
+hook down (DOMOFON_MASK_AFTER_MS). The occupancy hold check uses the same
+helper, and the P8 wake-up polarity follows the real pin level.
+
+Bump APP_BUILD to 0x06.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/board_lyws03mmc.h |  6 ++++--
+ src/domofon.c         | 26 ++++++++++++++++++++++++++
+ src/domofon.h         |  2 ++
+ src/sensor_pir.c      | 13 ++++++++++---
+ src/version_cfg.h     |  2 +-
+ 5 files changed, 43 insertions(+), 6 deletions(-)
+
+diff --git a/src/board_lyws03mmc.h b/src/board_lyws03mmc.h
+index 0585a86..fb8ec7b 100644
+--- a/src/board_lyws03mmc.h
++++ b/src/board_lyws03mmc.h
+@@ -29,11 +29,13 @@
+ #define DOMOFON_ANSWER_SILENCE_MS	1200	// no ring pulse this long = answered
+ #define DOMOFON_ANSWER_MIN_MS	1000	// earliest "answered" after hook up
+ #define DOMOFON_KEY_DELAY_MS	300	// pause between "answered" and key
+-#define DOMOFON_RETRY_AFTER_MS	2500	// still ringing -> click the hook
++#define DOMOFON_RETRY_AFTER_MS	3000	// still ringing -> key anyway (no hook clicks, see RETRIES)
+ #define DOMOFON_FLASH_MS		400	// hook down time for the click
+-#define DOMOFON_RETRIES			2
++#define DOMOFON_RETRIES			0	// PC255: no hook clicks, the hook stays up until the key is done
+ #define DOMOFON_NORING_KEY_MS	3000	// no ring heard at all: key after this (old timing)
+ #define DOMOFON_HOOK_POST_MS	500
++#define DOMOFON_MASK_AFTER_MS	3000	// P8 ignored from the first key click until this long after hook down:
++										// the key clicks reach P8 through the PC255 ring path
+ #define DOMOFON_P8_LISTEN_US	3000	// the ring is a 1.3/3.1 kHz tone: P8 sees 0.15-0.4 ms pulses,
+ 										// so after a P8 wake-up (and before ending occupancy)
+ 										// sample P8 this long instead of reading it once
+diff --git a/src/domofon.c b/src/domofon.c
+index 055ba10..b50a02f 100644
+--- a/src/domofon.c
++++ b/src/domofon.c
+@@ -8,6 +8,10 @@
+  * DOMOFON_RETRY_AFTER_MS, the hook is "clicked" (down for DOMOFON_FLASH_MS, up again),
+  * up to DOMOFON_RETRIES times. Key is pressed only after the ring stops (or as a
+  * fallback). If no ring was heard at all, the old fixed timing is used.
++ * PC255: DOMOFON_RETRIES is 0 (no hook clicks), so the key is clicked once the ring
++ * stops or DOMOFON_RETRY_AFTER_MS after hook up, whichever comes first. The key clicks
++ * reach P8 through the PC255 ring path, so P8 is ignored from the first click until
++ * DOMOFON_MASK_AFTER_MS after hook down.
+  * After a ring the device polls its parent every 250 ms for DOMOFON_FAST_POLL_SEC.
+  */
+ #include "tl_common.h"
+@@ -89,6 +93,22 @@ u8 domofon_p8_listen(void) {
+ 	return 0;
+ }
+ 
++static u8 dom_mask;			// 1: key clicks running, 2: after hook down (see dom_mask_end)
++static u32 dom_mask_end;		// clock_time() of hook down
++
++u8 domofon_p8_masked(void) {
++	if(dom_mask == 2 && clock_time_exceed(dom_mask_end, DOMOFON_MASK_AFTER_MS * 1000))
++		dom_mask = 0;
++	return dom_mask;
++}
++
++/* occupancy hold timer: is the ring still on? */
++u8 domofon_ring_still_on(void) {
++	if(domofon_p8_masked())
++		return 0;
++	return (gpio_read(GPIO_PIR)? PIR_ON : !PIR_ON) || domofon_p8_listen();
++}
++
+ static u8 dom_ring_within(u32 ms) {
+ 	return dom_ring_valid && !clock_time_exceed(dom_last_ring, ms * 1000);
+ }
+@@ -128,6 +148,7 @@ static s32 dom_seq_cb(void *arg) {
+ 		dom_state = DOM_WAIT;
+ 		return DOMOFON_TICK_MS;
+ 	case DOM_KEY_ON:
++		dom_mask = 1;
+ 		gpio_write(DOM_GPIO_KEY, 1);
+ 		dom_state = DOM_KEY_OFF;
+ 		return DOMOFON_KEY_MS;
+@@ -141,6 +162,10 @@ static s32 dom_seq_cb(void *arg) {
+ 		return DOMOFON_HOOK_POST_MS;
+ 	default: // put the handset down
+ 		gpio_write(DOM_GPIO_HOOK, 0);
++		if(dom_mask) {
++			dom_mask = 2;
++			dom_mask_end = clock_time();
++		}
+ 		g_zcl_onOffAttrs.onOff = 0;
+ 		g_sensorAppCtx.reportFlg = FLG_CHECK_REPORT;
+ 		g_domofon_busy = 0;
+@@ -157,6 +182,7 @@ void domofon_open(void) {
+ 	g_sensorAppCtx.reportFlg = FLG_CHECK_REPORT;
+ 	gpio_write(DOM_GPIO_KEY, 0);
+ 	gpio_write(DOM_GPIO_HOOK, 1); // "lift the handset"
++	dom_mask = 0; // listen for the ring again
+ 	dom_state = DOM_WAIT;
+ 	dom_ringing = dom_ring_within(DOMOFON_RING_ACTIVE_MS);
+ 	dom_retries = 0;
+diff --git a/src/domofon.h b/src/domofon.h
+index da5fdee..7f87dc0 100644
+--- a/src/domofon.h
++++ b/src/domofon.h
+@@ -8,5 +8,7 @@ void domofon_ring_pulse(void);	// P8 active right now (called from task_pir)		//
+ void domofon_wakeup(void);		// from user_init(): note whether a GPIO pad woke the chip
+ u8 domofon_pad_wake_take(void);	// 1 once after a pad wake-up, then 0
+ u8 domofon_p8_listen(void);		// 1 if P8 goes active within DOMOFON_P8_LISTEN_US
++u8 domofon_p8_masked(void);		// 1 while our own key clicks may show up on P8
++u8 domofon_ring_still_on(void);	// occupancy hold timer check
+ #endif
+ #endif
+diff --git a/src/sensor_pir.c b/src/sensor_pir.c
+index b361dd8..8ef38ed 100644
+--- a/src/sensor_pir.c
++++ b/src/sensor_pir.c
+@@ -44,11 +44,11 @@ static s32 occupancyTimerCb(void *arg) {
+ 	// occupancy timer off -> shut down radar to conserve power
+ 	rc2417_go_sleep();
+ #else
+-	if((gpio_read(GPIO_PIR)? PIR_ON : !PIR_ON)
+ #if USE_DOMOFON
+-		|| domofon_p8_listen() // still ringing: do not end occupancy in a gap between tone pulses
++	if(domofon_ring_still_on()) { // listens across the gaps between tone pulses
++#else
++	if(gpio_read(GPIO_PIR)? PIR_ON : !PIR_ON) {
+ #endif
+-		) {
+ 		// occupancy
+ 		zcl_occupAttr.occupancy = 1;
+ 		return 0;
+@@ -79,8 +79,11 @@ void task_pir(void) {
+ 	zcl_onOffAttr_t *pOnOff = zcl_onoffAttrGet();
+ 	u8 pir_on = gpio_read(GPIO_PIR)? PIR_ON : !PIR_ON;
+ #if USE_DOMOFON
++	u8 pin_on = pir_on; // the real level, for the wake-up polarity below
+ 	if(domofon_pad_wake_take() && !pir_on)
+ 		pir_on = domofon_p8_listen(); // woken by a tone pulse that is already over
++	if(domofon_p8_masked())
++		pir_on = 0; // our own key clicks, not a ring
+ 	if(pir_on)
+ 		domofon_ring_pulse();
+ #endif
+@@ -186,7 +189,11 @@ void task_pir(void) {
+ 	zcl_occupAttr.state = pir_on;
+ #if PM_ENABLE
+ #if (!PIR_ON)
++#if USE_DOMOFON
++	cpu_set_gpio_wakeup(GPIO_PIR, pin_on, 1); // wake on the next change of the real level
++#else
+ 	cpu_set_gpio_wakeup(GPIO_PIR, pir_on, 1); // pir_on: 0: low-level wakeup, 1: high-level wakeup
++#endif
+ #else
+ 	cpu_set_gpio_wakeup(GPIO_PIR, !pir_on, 1); // !pir_on: 0: low-level wakeup, 1: high-level wakeup
+ #endif
+diff --git a/src/version_cfg.h b/src/version_cfg.h
+index 33ef410..ff183b7 100644
+--- a/src/version_cfg.h
++++ b/src/version_cfg.h
+@@ -142,7 +142,7 @@
+ #define APP_BUILD				0x18	//BCD app build "0.4"
+ #elif USE_DOMOFON
+ #define APP_RELEASE				0x20	// domofon fork 20.00 (above devbis 11.00)
+-#define APP_BUILD				0x05
++#define APP_BUILD				0x06
+ #else
+ #define APP_RELEASE				0x01	//BCD app release "0.1"
+ #define APP_BUILD				0x40	//BCD app build "3.9"
+-- 
+2.56.0
+
