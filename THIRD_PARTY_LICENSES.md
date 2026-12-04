@@ -14,14 +14,14 @@ poniższych źródeł razem z patchami z tego repozytorium.
   [`c915b52`](https://github.com/pvvx/ZigbeeTLc/commit/c915b52).
 - Licencja: liberalna licencja autora ZigbeeTLc, podobna do MIT, ale nie identyczna
   słowo w słowo. Tekst z [`LICENSE` w `c915b52`](https://github.com/pvvx/ZigbeeTLc/blob/c915b52/LICENSE)
-  jest zachowany bez zmian w [`LICENSES/ZigbeeTLc.txt`](LICENSES/ZigbeeTLc.txt).
+  jest zachowany bez zmian w [`third_party/ZigbeeTLc.txt`](third_party/ZigbeeTLc.txt).
 
 ## Patche domofonu Miwi-Urmet
 
 - Źródło: [dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant](https://github.com/dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant),
   katalog `firmware/patches/`. To pięć patchy nakładanych przed patchami z tego repozytorium.
 - Licencja: MIT, Copyright (c) 2026 dziobaasty. Pełny tekst w
-  [`LICENSES/MIT-Miwi-Urmet.txt`](LICENSES/MIT-Miwi-Urmet.txt).
+  [`third_party/MIT-Miwi-Urmet.txt`](third_party/MIT-Miwi-Urmet.txt).
 
 Z tego projektu pochodzi też koncepcja sprzętu: wejście dzwonka na transoptorze, stopnie
 wyjściowe PC817 + BC547 i przypisanie pinów P8/P9/P7.
@@ -30,5 +30,5 @@ wyjściowe PC817 + BC547 i przypisanie pinów P8/P9/P7.
 
 - Źródło: dołączone do ZigbeeTLc (`SDK_z/`), Copyright (c) Telink Semiconductor (Shanghai) Co., Ltd.
 - Licencja: Apache License 2.0. Pełny tekst w
-  [`LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt`](LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt),
+  [`third_party/Apache-2.0-Telink-Zigbee-SDK.txt`](third_party/Apache-2.0-Telink-Zigbee-SDK.txt),
   skopiowany z `SDK_z/LICENSE.txt` w ZigbeeTLc.
