@@ -1,0 +1,94 @@
+# Przykładowa automatyzacja Home Assistanta dla domofonu Proel PC255 w Zigbee.
+#
+# Przy każdym dzwonku na iPhone'y osób, które są w domu, idzie pilne powiadomienie
+# z dźwiękiem dzwonka do drzwi. Ma przycisk „Otwórz drzwi” (przytrzymaj powiadomienie albo
+# ściągnij baner w dół), który włącza switch.domofon: podniesienie słuchawki, kliknięcia
+# przycisku otwierania, odłożenie słuchawki. Przycisk działa przez 60 s (tyle po dzwonku
+# urządzenie szybko odpytuje koordynator). Potem, albo zaraz po otwarciu, powiadomienie
+# znika z obu telefonów. Kolejny dzwonek uruchamia automatyzację od nowa i podmienia
+# powiadomienie (ten sam tag).
+#
+# Wklej w Ustawienia > Automatyzacje > Utwórz automatyzację > Edytuj w YAML i podmień
+# person.osoba_1 / person.osoba_2 oraz notify.mobile_app_telefon_1 / _telefon_2 na swoje.
+# Doorbell.caf to systemowy dźwięk iOS z listy dźwięków aplikacji Home Assistant.
+alias: "Domofon: dzwonek → powiadomienie"
+description: >-
+  Pilne powiadomienie z przyciskiem „Otwórz drzwi” przy każdym dzwonku domofonu,
+  tylko do osób, które są w domu.
+mode: restart
+triggers:
+  - trigger: occupancy.detected
+    target:
+      entity_id: binary_sensor.domofon_occupancy
+conditions:
+  - condition: or
+    conditions:
+      - condition: state
+        entity_id: person.osoba_1
+        state: home
+      - condition: state
+        entity_id: person.osoba_2
+        state: home
+actions:
+  - variables:
+      action_open: "{{ 'DOMOFON_OPEN_' ~ context.id }}"
+  - parallel:
+      - if:
+          - condition: state
+            entity_id: person.osoba_1
+            state: home
+        then:
+          - action: notify.mobile_app_telefon_1
+            data:
+              title: Domofon
+              message: Ktoś dzwoni na dole
+              data:
+                tag: domofon
+                push:
+                  interruption-level: time-sensitive
+                  sound: Doorbell.caf
+                actions:
+                  - action: "{{ action_open }}"
+                    title: Otwórz drzwi
+      - if:
+          - condition: state
+            entity_id: person.osoba_2
+            state: home
+        then:
+          - action: notify.mobile_app_telefon_2
+            data:
+              title: Domofon
+              message: Ktoś dzwoni na dole
+              data:
+                tag: domofon
+                push:
+                  interruption-level: time-sensitive
+                  sound: Doorbell.caf
+                actions:
+                  - action: "{{ action_open }}"
+                    title: Otwórz drzwi
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ action_open }}"
+    timeout: "00:01:00"
+    continue_on_timeout: true
+  - if:
+      - "{{ wait.trigger is not none }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.domofon
+  - parallel:
+      - action: notify.mobile_app_telefon_1
+        data:
+          message: clear_notification
+          data:
+            tag: domofon
+      - action: notify.mobile_app_telefon_2
+        data:
+          message: clear_notification
+          data:
+            tag: domofon
+    continue_on_error: true

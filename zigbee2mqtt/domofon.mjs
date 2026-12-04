@@ -11,7 +11,7 @@ export default {
     zigbeeModel: ['DOMOFON-z'],
     model: 'DOMOFON-z',
     vendor: 'DIY',
-    description: 'Intercom (LYWSD03MMC + ZigbeeTLc, headless)',
+    description: 'Domofon (LYWSD03MMC + ZigbeeTLc, bez wyświetlacza)',
     extend: [
         m.occupancy(),
         m.onOff({powerOnBehavior: false}),
@@ -22,7 +22,7 @@ export default {
             attribute: 'presentValue',
             valueOn: [true, 1],
             valueOff: [false, 0],
-            description: "Door opened with this flat's entry code (short beep on the ring input)",
+            description: 'Drzwi otwarte kodem mieszkania (krótki pisk na wejściu dzwonka)',
             reporting: false,
             access: 'STATE',
         }),

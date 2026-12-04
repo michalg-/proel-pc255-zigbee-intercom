@@ -1,34 +1,34 @@
-# Third-party code and licenses
+# Kod zewnętrzny i licencje
 
-The [MIT License](LICENSE) of this repository covers only its own work: the patches in
-`patches/`, the Zigbee2MQTT converter, the Home Assistant example, the documentation and
-the scripts that generate it. It does not replace the licenses of the code below, and the
-authorship of that code stays with its authors.
+[Licencja MIT](LICENSE) tego repozytorium obejmuje tylko jego własną pracę: patche
+z `patches/`, konwerter Zigbee2MQTT, przykład dla Home Assistanta, dokumentację i skrypty,
+które ją generują. Nie zastępuje licencji kodu opisanego niżej, a autorstwo tego kodu
+pozostaje przy jego autorach.
 
-The firmware images in `firmware/` (`*.bin`, `*.zigbee`) are compiled from all three of
-the following, together with this repository's patches.
+Obrazy wsadu w `firmware/` (`*.bin`, `*.zigbee`) są skompilowane ze wszystkich trzech
+poniższych źródeł razem z patchami z tego repozytorium.
 
 ## ZigbeeTLc
 
-- Source: [pvvx/ZigbeeTLc](https://github.com/pvvx/ZigbeeTLc), commit
-  [`c915b52`](https://github.com/pvvx/ZigbeeTLc/commit/c915b52)
-- License: a permissive license by the ZigbeeTLc author, similar to (but not word for word)
-  MIT. The text from [`LICENSE` at `c915b52`](https://github.com/pvvx/ZigbeeTLc/blob/c915b52/LICENSE)
-  is kept unchanged in [`LICENSES/ZigbeeTLc.txt`](LICENSES/ZigbeeTLc.txt).
+- Źródło: [pvvx/ZigbeeTLc](https://github.com/pvvx/ZigbeeTLc), commit
+  [`c915b52`](https://github.com/pvvx/ZigbeeTLc/commit/c915b52).
+- Licencja: liberalna licencja autora ZigbeeTLc, podobna do MIT, ale nie identyczna
+  słowo w słowo. Tekst z [`LICENSE` w `c915b52`](https://github.com/pvvx/ZigbeeTLc/blob/c915b52/LICENSE)
+  jest zachowany bez zmian w [`LICENSES/ZigbeeTLc.txt`](LICENSES/ZigbeeTLc.txt).
 
-## Miwi-Urmet intercom patches
+## Patche domofonu Miwi-Urmet
 
-- Source: [dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant](https://github.com/dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant)
-  (`firmware/patches/`, five patches applied before the ones in this repository)
-- License: MIT, Copyright (c) 2026 dziobaasty. Full text in
+- Źródło: [dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant](https://github.com/dziobaasty131/miwi-urmet-1132-620-zigbee-home-assistant),
+  katalog `firmware/patches/`. To pięć patchy nakładanych przed patchami z tego repozytorium.
+- Licencja: MIT, Copyright (c) 2026 dziobaasty. Pełny tekst w
   [`LICENSES/MIT-Miwi-Urmet.txt`](LICENSES/MIT-Miwi-Urmet.txt).
 
-The hardware concept of this port (optocoupler ring input, PC817 + BC547 output stages,
-the P8/P9/P7 mapping) also comes from that project.
+Z tego projektu pochodzi też koncepcja sprzętu: wejście dzwonka na transoptorze, stopnie
+wyjściowe PC817 + BC547 i przypisanie pinów P8/P9/P7.
 
 ## Telink Zigbee SDK
 
-- Source: bundled with ZigbeeTLc (`SDK_z/`), Copyright (c) Telink Semiconductor (Shanghai) Co., Ltd.
-- License: Apache License 2.0. Full text in
-  [`LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt`](LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt)
-  (copied from `SDK_z/LICENSE.txt` in ZigbeeTLc).
+- Źródło: dołączone do ZigbeeTLc (`SDK_z/`), Copyright (c) Telink Semiconductor (Shanghai) Co., Ltd.
+- Licencja: Apache License 2.0. Pełny tekst w
+  [`LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt`](LICENSES/Apache-2.0-Telink-Zigbee-SDK.txt),
+  skopiowany z `SDK_z/LICENSE.txt` w ZigbeeTLc.
