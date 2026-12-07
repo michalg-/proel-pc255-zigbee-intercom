@@ -1,0 +1,130 @@
+From c05715d89051dc118193ea6a7577ddab45fc258c Mon Sep 17 00:00:00 2001
+From: michalg- <6586000+michalg-@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 17:28:40 +0100
+Subject: [PATCH 8/8] domofon: report no ring or code beep that starts while
+ the hook is up
+
+While the open sequence waits for the ring to stop, P8 is not masked: the
+sequence needs it to see that the ring has stopped. Anything heard there was
+also reported, so a tone right after hook up came out as a new ring
+(occupancy) and Home Assistant took it for a second visit. This happened when
+a courier rang, cancelled and used the entry code just as the door was being
+opened from Home Assistant.
+
+A burst that starts while the hook is up (g_domofon_busy) is now quiet: no
+occupancy and no "opened by code". Its pulses still update dom_last_ring, so
+the "answered" check does not change. A ring that is already going on at hook
+up keeps its burst and its occupancy, as before. Together with the existing
+mask (first key click until 3 s after hook down), nothing that starts between
+hook up and 3 s after hook down is reported.
+
+APP_BUILD is 0x09, so the OTA file version is 20093001 (20083001 was an
+unpublished debug build).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/domofon.c     | 14 +++++++++++---
+ src/domofon.h     |  2 +-
+ src/sensor_pir.c  |  2 +-
+ src/version_cfg.h |  2 +-
+ 4 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/src/domofon.c b/src/domofon.c
+index b15ac7a..91510ab 100644
+--- a/src/domofon.c
++++ b/src/domofon.c
+@@ -16,6 +16,8 @@
+  * P8 activity is grouped into bursts (see domofon_ring_pulse): a burst of at least
+  * DOMOFON_RING_MIN_MS is a ring (occupancy), a shorter one is the beep the PC255 plays
+  * when the door is opened with this flat's entry code ("opened by code", genBinaryInput).
++ * A burst that starts while the hook is up is reported as neither: we are already
++ * answering that caller. It still tells the sequence when the ring has stopped.
+  */
+ #include "tl_common.h"
+ #if USE_DOMOFON
+@@ -108,19 +110,24 @@ static void dom_code_event(void) {
+  * DOMOFON_BURST_GAP_MS without one. It counts as a ring once it has lasted
+  * DOMOFON_RING_MIN_MS, or right away if it starts while occupancy is still on
+  * (a ring with pauses); only then does task_pir() raise occupancy. A burst that
+- * ends between DOMOFON_CODE_MIN_MS and DOMOFON_RING_MIN_MS is the code beep. */
++ * ends between DOMOFON_CODE_MIN_MS and DOMOFON_RING_MIN_MS is the code beep.
++ * A burst that starts during the open sequence is "quiet": no occupancy and no code
++ * beep, because a new report there would look like a second visit in Home Assistant
++ * (e.g. the rest of the ring or a beep right after hook up). Its pulses still update
++ * dom_last_ring, which the sequence uses to see that the ring has stopped. */
+ #define DOM_BURST_CHECK_MS	250	// end-of-burst re-check period
+ static ev_timer_event_t *dom_burst_timer;
+ static u32 dom_burst_start;
+ static u8 dom_burst;		// a burst is running
+ static u8 dom_burst_beep;	// ... it is at least DOMOFON_CODE_MIN_MS long
+ static u8 dom_burst_ring;	// ... it is a ring
++static u8 dom_burst_quiet;	// ... it started while the hook was up: report nothing
+ 
+ static s32 dom_burst_end_cb(void *arg) {
+ 	(void) arg;
+ 	if(!clock_time_exceed(dom_last_ring, DOMOFON_BURST_GAP_MS * 1000))
+ 		return DOM_BURST_CHECK_MS;
+-	if(!dom_burst_ring && dom_burst_beep)
++	if(!dom_burst_ring && dom_burst_beep && !dom_burst_quiet)
+ 		dom_code_event();
+ 	dom_burst = 0;
+ 	// P8 has been quiet for DOMOFON_BURST_GAP_MS (>= DOMOFON_RING_ACTIVE_MS), so
+@@ -138,6 +145,7 @@ void domofon_ring_pulse(void) {
+ 		dom_burst_start = clock_time();
+ 		dom_burst_beep = 0;
+ 		dom_burst_ring = zcl_occupAttr.occupancy ? 1 : 0;
++		dom_burst_quiet = g_domofon_busy;
+ 		dom_burst_timer = TL_ZB_TIMER_SCHEDULE(dom_burst_end_cb, NULL, DOMOFON_BURST_GAP_MS);
+ 		if(!dom_burst_timer) {
+ 			// no free timer: fall back to the old behaviour (every pulse is a ring)
+@@ -156,7 +164,7 @@ void domofon_ring_pulse(void) {
+ }
+ 
+ u8 domofon_ring_confirmed(void) {
+-	return dom_burst_ring;
++	return dom_burst_ring && !dom_burst_quiet;
+ }
+ 
+ /* The ring reaches P8 as a pulse train (one pulse per tone period), so a single
+diff --git a/src/domofon.h b/src/domofon.h
+index 3687d8e..d69a3bd 100644
+--- a/src/domofon.h
++++ b/src/domofon.h
+@@ -10,7 +10,7 @@ u8 domofon_pad_wake_take(void);	// 1 once after a pad wake-up, then 0
+ u8 domofon_p8_listen(void);		// 1 if P8 goes active within DOMOFON_P8_LISTEN_US
+ u8 domofon_p8_masked(void);		// 1 while our own key clicks may show up on P8
+ u8 domofon_ring_still_on(void);	// occupancy hold timer check
+-u8 domofon_ring_confirmed(void);	// 1 once the current P8 burst counts as a ring
++u8 domofon_ring_confirmed(void);	// 1 once the current P8 burst counts as a ring to report
+ extern u8 g_domofon_code;		// genBinaryInput presentValue: door opened with our code
+ #endif
+ #endif
+diff --git a/src/sensor_pir.c b/src/sensor_pir.c
+index f80095e..dbe0001 100644
+--- a/src/sensor_pir.c
++++ b/src/sensor_pir.c
+@@ -87,7 +87,7 @@ void task_pir(void) {
+ 	if(pir_on) {
+ 		domofon_ring_pulse();
+ 		if(!domofon_ring_confirmed())
+-			pir_on = 0; // too short so far: may be the code beep, not a ring
++			pir_on = 0; // too short so far (may be the code beep), or heard while the hook is up
+ 	}
+ #endif
+ #if USE_SENSOR_XBR818
+diff --git a/src/version_cfg.h b/src/version_cfg.h
+index 089347f..779a58f 100644
+--- a/src/version_cfg.h
++++ b/src/version_cfg.h
+@@ -142,7 +142,7 @@
+ #define APP_BUILD				0x18	//BCD app build "0.4"
+ #elif USE_DOMOFON
+ #define APP_RELEASE				0x20	// domofon fork 20.00 (above devbis 11.00)
+-#define APP_BUILD				0x07
++#define APP_BUILD				0x09
+ #else
+ #define APP_RELEASE				0x01	//BCD app release "0.1"
+ #define APP_BUILD				0x40	//BCD app build "3.9"
+-- 
+2.56.0
+

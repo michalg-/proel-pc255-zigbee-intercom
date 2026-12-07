@@ -161,7 +161,7 @@ linii, więc moduł 1 widzi tylko dzwonek.
 
 ## Wsad
 
-ZigbeeTLc (pvvx, commit `c915b52`), na to pięć patchy Miwi-Urmet, a na to siedem patchy
+ZigbeeTLc (pvvx, commit `c915b52`), na to pięć patchy Miwi-Urmet, a na to osiem patchy
 z katalogu [`patches/`](patches):
 
 | Patch | Co zmienia |
@@ -173,6 +173,7 @@ z katalogu [`patches/`](patches):
 | 0005 | **Bez mrugania widełkami**: słuchawka zostaje podniesiona do końca otwierania; P8 ignoruje kliknięcia przycisku, które przenikają do toru dzwonka |
 | 0006 | wpisy raportowania dla atrybutów, których wsad nie ma, są **pomijane** zamiast zatrzymywać wszystkie raporty (zostają w pamięci po aktualizacji z oryginalnego wsadu) |
 | 0007 | **Dzwonek a pisk kodu**: sygnał na P8 trwający co najmniej 0,6 s to dzwonek; 0,1–0,6 s to pisk wejścia na kod, zgłaszany jako `presentValue` klastra genBinaryInput |
+| 0008 | **Bez nowych zgłoszeń w trakcie otwierania**: dzwonek ani pisk kodu, który zacznie się, gdy słuchawka jest podniesiona, nie trafia do HA jako nowa wizyta; sekwencja dalej go słyszy i wie, kiedy dzwonek ucichł |
 
 Sekwencja otwierania po poleceniu switch ON:
 
@@ -183,14 +184,17 @@ Sekwencja otwierania po poleceniu switch ON:
 4. Po 0,5 s P9 w stan niski; przełącznik zgłasza OFF.
 
 Jeśli dzwonka w ogóle nie było, otwieranie rusza 3 s po podniesieniu słuchawki. P8 jest
-ignorowane od pierwszego kliknięcia do 3 s po odłożeniu słuchawki. Wszystkie czasy to stałe
+ignorowane od pierwszego kliknięcia do 3 s po odłożeniu słuchawki. Przed pierwszym
+kliknięciem wsad słucha P8, żeby wiedzieć, kiedy dzwonek ucichł, ale nic, co tam usłyszy,
+nie idzie do HA jako dzwonek ani pisk kodu (patch 0008). Wszystkie czasy to stałe
 `DOMOFON_*` w `src/board_lyws03mmc.h` (patche 0003–0007).
 
 Aktualny wsad leży w [`firmware/`](firmware):
 - `Z03MMC_domofon_headless.bin`: pełny obraz;
-- `1141-020a-20073001-Z03MMC_headless.zigbee`: plik OTA, wersja `20073001`.
+- `1141-020a-20093001-Z03MMC_headless.zigbee`: plik OTA, wersja `20093001`.
 
 `firmware/old/` przechowuje poprzednie wersje. Każdy katalog ma swój plik `SHA256SUMS`.
+Wersji `20083001` nie ma: ten numer dostał wsad testowy, którego nie publikujemy.
 
 ## Wgrywanie
 
@@ -253,6 +257,12 @@ ustawiony na „Zawsze”.
   tor dzwonka, więc na czas otwierania P8 jest maskowane (patch 0005).
 - **Wejście na kod wyglądało jak dzwonek.** Pisk kodu to ten sam ton, tylko trwa około
   0,4 s, więc wsad rozróżnia je po długości (patch 0007).
+- **Wejście na kod w trakcie otwierania wyglądało jak druga wizyta.** Kurier zadzwonił,
+  anulował i wpisał kod akurat wtedy, gdy otwieraliśmy z HA. Pisk tuż po podniesieniu
+  słuchawki poszedł do HA jako nowy dzwonek (patch 0008).
+- **Potwierdzenie otwarcia nie dociera do P8.** Po otwarciu przyciskiem centrala gra ton
+  około 1,5–2 s, ale na poziomie rozmowy, słyszalny tylko przy uchu. Transoptor łapie
+  głośny dzwonek (impulsy 1,75 s co około 3,7 s) i pisk kodu (0,39 s), tego tonu nie.
 - **Po aktualizacji z oryginalnego wsadu zajętość przestała się zgłaszać.** W pamięci
   zostały wpisy raportowania temperatury z oryginału (patch 0006).
 - **LYWSD03MMC B1.5/B1.6.** Sterownik LCD używa PD7 (P7) i PB7. Wsad bez wyświetlacza nigdy
@@ -274,7 +284,7 @@ docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src ubuntu:24.04 bash 
 ```
 
 Przed ponowną kompilacją usuń katalog `build/`. Obraz zawiera datę kompilacji
-(`__DATE__`), więc kompilacja z datą wsadu z `firmware/` (`"Dec  4 2026"`) daje pliki
+(`__DATE__`), więc kompilacja z datą wsadu z `firmware/` (`"Dec  7 2026"`) daje pliki
 identyczne bit w bit z `firmware/SHA256SUMS`. To samo środowisko odtwarza bit w bit
 opublikowany wsad Miwi-Urmet, jeśli `__DATE__` to `"Nov 12 2026"`.
 
@@ -282,7 +292,7 @@ opublikowany wsad Miwi-Urmet, jeśli `__DATE__` to `"Nov 12 2026"`.
 
 | Ścieżka | Zawartość |
 |---|---|
-| `patches/` | siedem patchy wsadu (nakładane po patchach Miwi-Urmet) |
+| `patches/` | osiem patchy wsadu (nakładane po patchach Miwi-Urmet) |
 | `firmware/` | aktualny wsad (`.bin` i plik OTA `.zigbee`) z sumami SHA-256; w `old/` poprzednie wersje |
 | `zigbee2mqtt/domofon.mjs` | zewnętrzny konwerter Zigbee2MQTT |
 | `homeassistant/` | przykładowa automatyzacja powiadomień |
