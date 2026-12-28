@@ -1,3 +1,5 @@
+**Polski** | [English](README.en.md)
+
 # Domofon Proel PC255 w Zigbee
 
 Unifon **Proel PC255S** podłączony do **Home Assistanta** przez Zigbee. Zgłasza każdy
@@ -12,7 +14,7 @@ Sterownikiem jest termometr **Xiaomi LYWSD03MMC** z wsadem
 > autorstwa dziobaasty131.** Tamten projekt robi to samo dla unifonu Urmet 1132/620 i to
 > od niego pochodzą: pomysł, przypisanie pinów P8/P9/P7, stopnie wyjściowe na transoptorach
 > i BC547 oraz patche, które robią z ZigbeeTLc sterownik domofonu. To repozytorium
-> przenosi go na Proel PC255 i dokłada siedem własnych patchy. Szczegóły w sekcji
+> przenosi go na Proel PC255 i dokłada osiem własnych patchy. Szczegóły w sekcji
 > [Podziękowania](#podziękowania).
 
 | | |
